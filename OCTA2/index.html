@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Recensement Matériel BTP - OCTA</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      display: flex;
+      height: 100vh;
+    }
+
+    /* Barre latérale */
+    #sidebar {
+      width: 250px;
+      background: #2c3e50;
+      color: white;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    #logo {
+      font-size: 22px;
+      font-weight: bold;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    button {
+      padding: 10px;
+      border: none;
+      border-radius: 6px;
+      background: #34495e;
+      color: white;
+      cursor: pointer;
+      text-align: left;
+      transition: 0.2s;
+    }
+
+    button:hover {
+      background: #1abc9c;
+      transform: scale(1.03);
+    }
+
+    /* Zone liste */
+    #list {
+      margin-top: 20px;
+      font-size: 14px;
+      background: #34495e;
+      padding: 10px;
+      border-radius: 6px;
+      max-height: 50vh;
+      overflow-y: auto;
+    }
+
+    #list h3 {
+      margin: 0 0 10px;
+      font-size: 16px;
+      text-align: center;
+    }
+
+    /* Carte */
+    #map {
+      flex: 1;
+    }
+
+    /* Popups custom */
+    .custom-popup {
+      font-size: 14px;
+      padding: 5px;
+    }
+    .custom-popup strong {
+      color: #1abc9c;
+    }
+  </style>
+</head>
+<body>
+  <!-- Barre latérale -->
+  <div id="sidebar">
+    <div id="logo">OCTA</div>
+    <button onclick="enableAdd()">Ajouter un élément</button>
+    <button onclick="showList()">Liste d’éléments</button>
+    <button onclick="enableEdit()">Modifier / Supprimer</button>
+
+    <div id="list" style="display:none;">
+      <h3>Matériel</h3>
+      <ul id="itemList"></ul>
+    </div>
+  </div>
+
+  <!-- Carte -->
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    let map = L.map('map').setView([48.8566, 2.3522], 13);
+    let markers = [];
+    let mode = "none";
+
+    // Fond de carte
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    // Localisation en temps réel
+    if (navigator.geolocation) {
+      navigator.geolocation.watchPosition(pos => {
+        let lat = pos.coords.latitude;
+        let lng = pos.coords.longitude;
+        L.circleMarker([lat, lng], { radius: 6, color: "blue" })
+          .addTo(map)
+          .bindPopup("<div class='custom-popup'><strong>Vous êtes ici</strong></div>");
+        map.setView([lat, lng], 15);
+      });
+    }
+
+    // Afficher la liste
+    function showList() {
+      document.getElementById("list").style.display = "block";
+      updateList();
+      mode = "none";
+    }
+
+    // Ajouter un élément
+    function enableAdd() {
+      mode = "add";
+      document.getElementById("list").style.display = "none";
+    }
+
+    // Modifier / Supprimer
+    function enableEdit() {
+      mode = "edit";
+      document.getElementById("list").style.display = "none";
+    }
+
+    // Génération d’une icône colorée
+    function createColoredIcon(color) {
+      return new L.Icon({
+        iconUrl: `https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-${color}.png`,
+        shadowUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png",
+        iconSize: [25, 41],
+        iconAnchor: [12, 41],
+        popupAnchor: [1, -34],
+        shadowSize: [41, 41]
+      });
+    }
+
+    // Clic sur la carte pour ajouter
+    map.on("click", function(e) {
+      if (mode === "add") {
+        let label = prompt("Nom du matériel à ajouter :");
+        if (!label) return;
+
+        let color = "blue"; // par défaut
+        if (label.toLowerCase().startsWith("chantier")) {
+          color = "red";
+        } else {
+          let userColor = prompt("Couleur du marqueur ? (rouge, bleu, vert)", "bleu");
+          if (userColor) {
+            if (userColor.toLowerCase() === "rouge") color = "red";
+            if (userColor.toLowerCase() === "vert") color = "green";
+            if (userColor.toLowerCase() === "bleu") color = "blue";
+          }
+        }
+
+        let marker = L.marker(e.latlng, { draggable: true, icon: createColoredIcon(color) })
+          .addTo(map)
+          .bindPopup(`<div class="custom-popup"><strong>${label}</strong></div>`);
+
+        marker.label = label;
+        marker.color = color;
+        markers.push(marker);
+        attachMarkerEvents(marker);
+        updateList();
+      }
+    });
+
+    // Attacher les événements
+    function attachMarkerEvents(marker) {
+      marker.on("click", function() {
+        if (mode === "edit") {
+          let action = confirm("Voulez-vous supprimer cet élément ?");
+          if (action) {
+            map.removeLayer(marker);
+            markers = markers.filter(m => m !== marker);
+            updateList();
+          } else {
+            let newLabel = prompt("Modifier le nom :", marker.label);
+            if (newLabel) {
+              marker.label = newLabel;
+              marker.bindPopup(`<div class="custom-popup"><strong>${newLabel}</strong></div>`);
+              updateList();
+            }
+          }
+        }
+      });
+    }
+
+    // Mise à jour de la liste
+    function updateList() {
+      let list = document.getElementById("itemList");
+      list.innerHTML = "";
+      markers.forEach((m, i) => {
+        let li = document.createElement("li");
+        li.textContent = (i+1) + ". " + m.label + " (" + m.color + ")";
+        list.appendChild(li);
+      });
+    }
+  </script>
+</body>
+</html>
